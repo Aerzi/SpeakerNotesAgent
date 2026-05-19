@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WPS AI - 演讲备注生成</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    /* 基础重置与变量 */
+    :root {
+      --bg-color: #f0f0f0;
+      --sidebar-bg: #ffffff;
+      --border-color: #e0e0e0;
+      --primary-color: #8b5cf6; /* 紫色，类似WPS AI的主题色 */
+      --primary-hover: #7c3aed;
+      --text-main: #333333;
+      --text-muted: #666666;
+      --active-bg: #f3f0ff;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text-main);
+      background-color: var(--bg-color);
+      overflow: hidden;
+    }
+
+    /* 整体布局 */
+    .app-container {
+      display: flex;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* 左侧边栏 */
+    .sidebar-left {
+      width: 240px;
+      background-color: var(--sidebar-bg);
+      border-right: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .upload-section {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: center;
+    }
+
+    .upload-btn {
+      width: 100%;
+      padding: 8px;
+      background-color: #f3f4f6;
+      border: 1px dashed #d1d5db;
+      border-radius: 6px;
+      color: var(--text-main);
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .upload-btn:hover {
+      background-color: #e5e7eb;
+      border-color: #9ca3af;
+    }
+
+    .sidebar-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      gap: 16px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .sidebar-header .active-tab {
+      color: var(--primary-color);
+      font-weight: 500;
+      border-bottom: 2px solid var(--primary-color);
+      padding-bottom: 2px;
+    }
+
+    .thumbnails-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 0;
+    }
+
+    .thumbnail-item {
+      display: flex;
+      align-items: flex-start;
+      padding: 10px 16px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .thumbnail-item:hover {
+      background-color: #f9f9f9;
+    }
+
+    .thumbnail-item.active {
+      background-color: var(--active-bg);
+    }
+
+    .slide-number {
+      font-size: 12px;
+      color: var(--text-muted);
+      width: 20px;
+      margin-top: 4px;
+    }
+
+    .slide-preview {
+      flex: 1;
+      aspect-ratio: 16/9;
+      background-color: #fff;
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 4px;
+    }
+
+    .thumbnail-item.active .slide-preview {
+      border-color: var(--primary-color);
+    }
+
+    .preview-title {
+      font-size: 6px;
+      text-align: center;
+      font-weight: bold;
+      color: #444;
+    }
+
+    .preview-part {
+      font-size: 8px;
+      color: #10b981;
+      font-weight: bold;
+    }
+
+    .preview-generic .line {
+      height: 2px;
+      background: #ddd;
+      margin-bottom: 3px;
+      width: 100%;
+    }
+    .preview-generic .line.short {
+      width: 60%;
+    }
+
+    /* 中间主内容区 */
+    .main-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background-color: #e5e5e5; /* 深一点的灰色背景 */
+    }
+
+    .slide-workspace {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 40px;
+      overflow: auto;
+    }
+
+    .slide-canvas {
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16/9;
+      background: linear-gradient(135deg, #4b5563, #374151); /* 暗色渐变背景 */
+      box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+      border-radius: 4px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      overflow: hidden;
+    }
+
+    .canvas-content {
+      text-align: center;
+      z-index: 2;
+    }
+
+    .main-title {
+      font-size: 36px;
+      font-weight: 600;
+      margin-bottom: 16px;
+      letter-spacing: 2px;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+
+    .sub-title {
+      font-size: 24px;
+      color: #34d399; /* 绿色 */
+      font-weight: 400;
+      margin-bottom: 40px;
+    }
+
+    .speaker-info {
+      margin-top: 60px;
+      font-size: 16px;
+      color: #d1d5db;
+    }
+
+    /* 简单的背景装饰 */
+    .brain-graphic {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      opacity: 0.1;
+      z-index: 1;
+      background-image: radial-gradient(circle at 50% 50%, transparent 20%, #111 100%);
+    }
+
+    /* 底部备注区 */
+    .bottom-panel {
+      height: 180px;
+      background-color: var(--sidebar-bg);
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .notes-toolbar {
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .notes-toolbar .tools button {
+      background: none;
+      border: none;
+      padding: 4px 8px;
+      cursor: pointer;
+      color: var(--text-muted);
+      font-weight: bold;
+    }
+
+    .notes-toolbar .tools button:hover {
+      background: #f0f0f0;
+      border-radius: 4px;
+    }
+
+    .notes-textarea {
+      flex: 1;
+      border: none;
+      padding: 16px;
+      font-size: 14px;
+      line-height: 1.6;
+      resize: none;
+      outline: none;
+      color: var(--text-main);
+    }
+
+    /* Agent 规划信息列 */
+    .planning-column {
+      width: 280px;
+      background-color: #fafafa;
+      border-left: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .planning-header {
+      padding: 16px;
+      border-bottom: 1px solid var(--border-color);
+      font-weight: 600;
+      font-size: 15px;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .planning-body {
+      padding: 16px;
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    .plan-card {
+      background: white;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+    }
+
+    .plan-card h3 {
+      font-size: 13px;
+      color: var(--primary-color);
+      margin-bottom: 10px;
+      border-bottom: 1px dashed #eee;
+      padding-bottom: 6px;
+    }
+
+    .plan-item {
+      font-size: 12px;
+      color: var(--text-main);
+      margin-bottom: 8px;
+      line-height: 1.5;
+    }
+
+    .plan-item strong {
+      color: var(--text-muted);
+    }
+
+    .plan-item p {
+      margin-top: 4px;
+      color: #444;
+      background: #f9f9f9;
+      padding: 6px;
+      border-radius: 4px;
+    }
+
+    .empty-plan {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+      margin-top: 40px;
+    }
+
+    /* 右侧 AI 侧边栏 */
+    .sidebar-right {
+      width: 320px;
+      background-color: var(--sidebar-bg);
+      border-left: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .ai-header {
+      padding: 16px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .ai-title {
+      font-weight: 600;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      font-size: 20px;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .ai-body {
+      padding: 20px 16px;
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    .tabs {
+      display: flex;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .tabs .tab {
+      flex: 1;
+      padding: 8px 0;
+      background: none;
+      border: none;
+      font-size: 14px;
+      cursor: pointer;
+      color: var(--text-muted);
+    }
+
+    .tabs .tab.active {
+      color: var(--primary-color);
+      border-bottom: 2px solid var(--primary-color);
+      font-weight: 500;
+    }
+
+    .form-group {
+      margin-bottom: 20px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .btn-group {
+      display: flex;
+      background: #f5f5f5;
+      border-radius: 6px;
+      padding: 2px;
+    }
+
+    .btn-group button {
+      flex: 1;
+      padding: 8px 0;
+      border: none;
+      background: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .btn-group button.active {
+      background: white;
+      color: var(--primary-color);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      font-weight: 500;
+    }
+
+    .custom-select {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      font-size: 14px;
+      outline: none;
+      background-color: white;
+      color: var(--text-main);
+      cursor: pointer;
+    }
+
+    .custom-select:focus {
+      border-color: var(--primary-color);
+    }
+
+    .generate-btn {
+      width: 100%;
+      padding: 12px;
+      background-color: var(--primary-color);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      margin-top: 30px;
+      transition: background 0.2s;
+    }
+
+    .generate-btn:hover:not(:disabled) {
+      background-color: var(--primary-hover);
+    }
+
+    .generate-btn:disabled {
+      opacity: 0.7;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="app-container">
+      <!-- 左侧：幻灯片缩略图栏 -->
+      <aside class="sidebar-left">
+        <div class="sidebar-header">
+           <span>大纲</span>
+           <span class="active-tab">幻灯片</span>
+        </div>
+        <div class="upload-section">
+          <input type="file" id="pptx-upload" accept=".pptx" @change="handleFileUpload" style="display: none" ref="fileInput">
+          <button @click="$refs.fileInput.click()" class="upload-btn">
+            <span>📁</span> 导入 PPTX
+          </button>
+        </div>
+        <div class="thumbnails-list">
+          <div 
+            v-for="(slide, index) in slides" 
+            :key="slide.id"
+            class="thumbnail-item"
+            :class="{ active: activeSlideId === slide.id }"
+            @click="selectSlide(slide.id)"
+          >
+            <span class="slide-number">{{ index + 1 }}</span>
+            <div class="slide-preview">
+              <div class="preview-content" style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 4px;">
+                <span class="preview-title" style="font-size: 7px; text-align: center; word-break: break-word; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; color: #333; font-weight: bold;">
+                  {{ slide.title }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+  
+      <!-- 中间：主工作区 -->
+      <main class="main-content">
+        <!-- 幻灯片画布区 -->
+        <div class="slide-workspace">
+          <div class="slide-canvas">
+            <div class="canvas-content" v-if="currentSlide">
+              <h1 class="main-title" style="font-size: 28px; white-space: pre-wrap; word-break: break-word; max-width: 800px; line-height: 1.4;">{{ currentSlide.title }}</h1>
+              <div class="sub-title" style="font-size: 16px; color: #d1d5db; white-space: pre-wrap; word-break: break-word; max-width: 800px; text-align: left; margin-top: 20px; line-height: 1.6; max-height: 300px; overflow: hidden; text-overflow: ellipsis;">
+                {{ currentSlide.content }}
+              </div>
+              <div class="brain-graphic">
+                <!-- 简单的CSS图形模拟大脑节点 -->
+                <div class="node n1"></div>
+                <div class="node n2"></div>
+                <div class="node n3"></div>
+                <div class="connection c1"></div>
+                <div class="connection c2"></div>
+              </div>
+              <div class="speaker-info">
+                <p>演讲者：AI助手</p>
+                <p>2026年3月</p>
+              </div>
+            </div>
+          </div>
+        </div>
+  
+        <!-- 底部：演讲备注区 -->
+        <div class="bottom-panel">
+          <div class="notes-toolbar">
+            <span>演讲备注</span>
+            <div class="tools">
+              <button>B</button>
+              <button>I</button>
+              <button>U</button>
+            </div>
+          </div>
+          <textarea v-model="speakerNotes" @input="updateCurrentNotes" class="notes-textarea" placeholder="在此输入演讲备注..."></textarea>
+        </div>
+      </main>
+  
+      <!-- 新增：Agent 规划信息列 -->
+      <aside class="planning-column">
+        <div class="planning-header">
+          <span class="icon">🧠</span> Agent 规划视图
+        </div>
+        <div class="planning-body">
+          <div v-if="!agentPlan" class="empty-plan">
+            <p>暂无规划信息</p>
+            <p style="margin-top: 8px; font-size: 12px; color: #999;">请点击右侧"开始生成"获取</p>
+          </div>
+          <template v-else>
+            <div class="plan-card">
+              <h3>全局设定</h3>
+              <div class="plan-item"><strong>场景：</strong>{{ agentPlan.scene }}</div>
+              <div class="plan-item"><strong>语言：</strong>{{ agentPlan.language }}</div>
+              <div class="plan-item"><strong>语气：</strong>{{ agentPlan.tone }}</div>
+              <div class="plan-item"><strong>全局逻辑：</strong><p>{{ agentPlan.globalLogic }}</p></div>
+            </div>
+            <div class="plan-card" v-if="currentSlidePlan">
+              <h3>当前页策略 (第{{ activeSlideId }}页)</h3>
+              <div class="plan-item"><strong>预估时长：</strong>{{ currentSlidePlan.estimatedDuration }}</div>
+              <div class="plan-item"><strong>讲述思路：</strong><p>{{ currentSlidePlan.strategy }}</p></div>
+            </div>
+          </template>
+        </div>
+      </aside>
+
+      <!-- 右侧：AI 侧边栏 -->
+      <aside class="sidebar-right">
+        <div class="ai-header">
+          <div class="ai-title">
+            <span class="icon">✨</span>
+            WPS AI - AI 演讲稿
+          </div>
+          <button class="close-btn">×</button>
+        </div>
+        
+        <div class="ai-body">
+          <div class="tabs">
+            <button class="tab" :class="{ active: activeTab === 'speech' }" @click="activeTab = 'speech'">生成演讲稿</button>
+            <button class="tab" :class="{ active: activeTab === 'outline' }" @click="activeTab = 'outline'">生成大纲</button>
+          </div>
+  
+          <div class="form-group">
+            <label>生成范围</label>
+            <div class="btn-group">
+              <button 
+                :class="{ active: aiConfig.scope === 'all' }" 
+                @click="aiConfig.scope = 'all'"
+              >全文</button>
+              <button 
+                :class="{ active: aiConfig.scope === 'current' }" 
+                @click="aiConfig.scope = 'current'"
+              >单页</button>
+            </div>
+          </div>
+  
+          <div class="form-group">
+            <label>演讲风格</label>
+            <select v-model="aiConfig.style" class="custom-select">
+              <option value="general">通用</option>
+              <option value="professional">专业</option>
+              <option value="humorous">幽默</option>
+              <option value="passionate">激情</option>
+            </select>
+          </div>
+  
+          <div class="form-group">
+            <label>演讲篇幅</label>
+            <select v-model="aiConfig.length" class="custom-select">
+              <option value="short">简短</option>
+              <option value="medium">中等</option>
+              <option value="long">详细</option>
+            </select>
+          </div>
+  
+          <button class="generate-btn" @click="handleGenerate" :disabled="isGenerating">
+            <span class="icon" v-if="!isGenerating">✨</span> 
+            <span class="icon" v-else>⏳</span>
+            {{ isGenerating ? loadingText : '开始生成' }}
+          </button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref } = Vue
+
+    // API 配置
+    const API_URL = 'http://10.213.47.79:1234/v1/chat/completions'
+    const API_TOKEN = '{BB949A92-3A7E-4850-B544-355E39048B24}'
+    const MODEL_NAME = 'Doubao-Seed-1.8'
+
+    class AIAgent {
+      static async generate(prompt, onChunk, onDone, onError) {
+        try {
+          console.log("正在发起 fetch 请求...");
+          // 移除被浏览器 fetch 拦截的受限 Headers
+          const response = await fetch(API_URL, {
+            method: 'POST',
+            headers: {
+              'Accept': '*/*',
+              'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+              'Authorization': `Bearer ${API_TOKEN}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              model: MODEL_NAME,
+              messages: [
+                {
+                  role: 'user',
+                  content: prompt
+                }
+              ],
+              temperature: 0.2,
+              // max_tokens: 65536, // 注释掉超大 token 限制，防止某些 API 报错
+              stream: true
+            })
+          });
+
+          console.log("fetch 请求响应状态:", response.status, response.statusText);
+
+          if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+          }
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let done = false;
+
+          while (!done) {
+            const { value, done: readerDone } = await reader.read();
+            done = readerDone;
+            
+            if (value) {
+              const chunk = decoder.decode(value, { stream: true });
+              const lines = chunk.split('\n');
+              for (const line of lines) {
+                const trimmedLine = line.trim();
+                if (trimmedLine.startsWith('data: ') && trimmedLine !== 'data: [DONE]') {
+                  try {
+                    const data = JSON.parse(trimmedLine.slice(6));
+                    if (data.choices && data.choices[0].delta && data.choices[0].delta.content) {
+                      onChunk(data.choices[0].delta.content);
+                    }
+                  } catch (e) {
+                    console.warn('解析流式数据失败:', e, trimmedLine);
+                  }
+                }
+              }
+            }
+          }
+          
+          if (onDone) onDone();
+          
+        } catch (error) {
+          console.error('AI 接口调用失败:', error);
+          if (onError) onError(error);
+        }
+      }
+
+      static async generateText(prompt) {
+        return new Promise((resolve, reject) => {
+          let fullText = '';
+          this.generate(
+            prompt,
+            (chunk) => { fullText += chunk; },
+            () => { 
+              console.log("AI 非流式返回完整文本:", fullText);
+              resolve(fullText); 
+            },
+            (error) => { 
+              console.error("generateText 发生错误:", error);
+              reject(error); 
+            }
+          );
+        });
+      }
+    }
+
+    // JSON 解析辅助函数（处理大模型可能返回的 markdown 格式）
+    function parseJSONFromText(text) {
+      try {
+        // 如果文本为空
+        if (!text || text.trim() === '') {
+          throw new Error("文本为空");
+        }
+
+        // 尝试提取 markdown 代码块中的 JSON
+        const match = text.match(/```(?:json)?\n([\s\S]*?)\n```/);
+        if (match) {
+          return JSON.parse(match[1].trim());
+        }
+        
+        // 如果没有代码块，尝试直接寻找第一个 { 和最后一个 }
+        const startIdx = text.indexOf('{');
+        const endIdx = text.lastIndexOf('}');
+        if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+          const jsonStr = text.substring(startIdx, endIdx + 1);
+          return JSON.parse(jsonStr);
+        }
+
+        // 最后的退路：直接解析全部文本
+        return JSON.parse(text.trim());
+      } catch (e) {
+        console.error("JSON parse error", e, text);
+        throw new Error("解析 AI 返回的 JSON 数据失败，AI 返回的内容可能不是合法的 JSON 格式。");
+      }
+    }
+
+    // Prompt 单独管理
+    const PROMPTS = {
+      GLOBAL_PLANNING: `你是一个资深的演讲教练和项目经理。请分析以下这份由PPT提取出的纯文本内容（包含每页的标题、正文和已有备注），并输出一个JSON格式的规划方案。
+
+【全局上下文文档】
+{full_context}
+
+【用户配置】
+- 期望风格：{style}
+- 期望篇幅：{length}
+
+【任务要求】
+请通读上面的文档，分析并返回以下JSON结构（不要返回任何其他文本，只返回合法的JSON）：
+{
+  "scene": "场景判断（如：企业汇报、教育教学、产品发布等）",
+  "language": "演讲语言（如：中文、英文等）",
+  "tone": "演讲语气（如：专业严谨、幽默风趣、激情澎湃等）",
+  "globalLogic": "全文的讲述逻辑和汇报思路总结",
+  "slidePlans": [
+    {
+      "id": 1,
+      "strategy": "这一页的具体讲述思路和重点",
+      "estimatedDuration": "预估时长（如：1分钟）"
+    }
+  ]
+}`,
+      SLIDE_GENERATION: `你是一个专业的演讲稿撰写助手。请根据全局规划和当前页的具体信息，生成这一页的最终演讲备注。
+
+【全局设定】
+- 场景：{scene}
+- 语言：{language}
+- 语气：{tone}
+- 全局逻辑：{globalLogic}
+
+【本页信息】
+- 标题：{title}
+- 正文内容：{content}
+- 原有备注（参考）：{originalNotes}
+- 本页讲述思路：{strategy}
+- 预估时长：{estimatedDuration}
+
+请直接输出本页的演讲备注正文，不需要任何多余的解释，要求符合设定的语气和时长。`
+    };
+
+    createApp({
+      setup() {
+        // 模拟幻灯片数据
+        const slides = ref([
+          { id: 1, title: '演讲备注的价值与AI Agent的生成革命', content: '从“工具”到“项目经理”的进化', notes: '大家好，欢迎来到今天的分享。在一场精彩的PPT演示中，我们往往只看到演讲者自信的表达，却可能忽略一个隐秘的功臣——演讲备注。今天，我们将深入探讨演讲备注的核心价值，并结合AI技术，特别是AI Agent，探索它正在革命性地改变我们生成演讲备注的方式。让我们一起见证这场从“工具”到“项目经理”的进化之旅。', originalNotes: '大家好，欢迎来到今天的分享...' },
+          { id: 2, title: '目录', content: '1. 演讲备注的核心价值与功能\n2. AI Agent的生成革命', notes: '这是目录页。', originalNotes: '这是目录页。' },
+          { id: 3, title: 'PART 01 演讲备注的核心价值与功能', content: '', notes: '第一部分开始。', originalNotes: '第一部分开始。' }
+        ])
+
+        const activeSlideId = ref(1)
+        const activeTab = ref('speech') // 'speech' or 'outline'
+        
+        const currentSlide = Vue.computed(() => {
+          return slides.value.find(s => s.id === activeSlideId.value) || slides.value[0];
+        })
+
+        // AI 配置项
+        const aiConfig = ref({
+          scope: 'all',
+          style: 'general',
+          length: 'medium'
+        })
+
+        // 底部演讲备注
+        const speakerNotes = ref(slides.value[0].notes)
+
+        // Agent 规划数据
+        const agentPlan = ref(null)
+        const currentSlidePlan = Vue.computed(() => {
+          if (!agentPlan.value || !agentPlan.value.slidePlans) return null;
+          return agentPlan.value.slidePlans.find(p => p.id === activeSlideId.value) || null;
+        })
+
+        const isGenerating = ref(false)
+        const loadingText = ref('正在生成...')
+        const fileInput = ref(null)
+
+        // 切换幻灯片
+        const selectSlide = (id) => {
+          activeSlideId.value = id;
+          const slide = slides.value.find(s => s.id === id);
+          if (slide) {
+            speakerNotes.value = slide.notes || '';
+          }
+        }
+
+        // 解析 PPTX 文件
+        const handleFileUpload = async (event) => {
+          const file = event.target.files[0];
+          if (!file) return;
+
+          console.log("开始解析 PPTX 文件:", file.name);
+
+          try {
+            const zip = await JSZip.loadAsync(file);
+            
+            // 1. 解析 presentation.xml.rels 获取 rId 到 slide 文件的映射
+            const presRelsFile = zip.file("ppt/_rels/presentation.xml.rels");
+            if (!presRelsFile) throw new Error("无效的 PPTX 格式：找不到 presentation.xml.rels");
+            const presRelsXml = await presRelsFile.async("string");
+            const presRelsDoc = new DOMParser().parseFromString(presRelsXml, "application/xml");
+            const presRels = Array.from(presRelsDoc.getElementsByTagName("Relationship")).reduce((acc, rel) => {
+              acc[rel.getAttribute("Id")] = rel.getAttribute("Target");
+              return acc;
+            }, {});
+
+            // 2. 解析 presentation.xml 获取幻灯片顺序
+            const presFile = zip.file("ppt/presentation.xml");
+            if (!presFile) throw new Error("无效的 PPTX 格式：找不到 presentation.xml");
+            const presXml = await presFile.async("string");
+            const presDoc = new DOMParser().parseFromString(presXml, "application/xml");
+            const sldIdNodes = Array.from(presDoc.getElementsByTagName("p:sldId"));
+            
+            const parsedSlides = [];
+
+            for (let i = 0; i < sldIdNodes.length; i++) {
+              const rId = sldIdNodes[i].getAttribute("r:id");
+              const target = presRels[rId]; // 例如 "slides/slide1.xml"
+              if (!target) continue;
+
+              // 3. 提取幻灯片正文文本
+              let slideText = "";
+              let slideTitle = "";
+              const slidePath = `ppt/${target}`;
+              if (zip.file(slidePath)) {
+                const slideXml = await zip.file(slidePath).async("string");
+                const slideDoc = new DOMParser().parseFromString(slideXml, "application/xml");
+                const texts = Array.from(slideDoc.getElementsByTagName("a:t")).map(t => t.textContent);
+                slideText = texts.join("\n");
+                slideTitle = texts.length > 0 ? texts[0] : `幻灯片 ${i + 1}`;
+              }
+
+              // 4. 提取演讲备注
+              let notesText = "";
+              const slideFileName = target.split('/').pop();
+              const slideRelsPath = `ppt/slides/_rels/${slideFileName}.rels`;
+              if (zip.file(slideRelsPath)) {
+                const slideRelsXml = await zip.file(slideRelsPath).async("string");
+                const slideRelsDoc = new DOMParser().parseFromString(slideRelsXml, "application/xml");
+                const notesRel = Array.from(slideRelsDoc.getElementsByTagName("Relationship")).find(rel => 
+                  rel.getAttribute("Type").endsWith("notesSlide")
+                );
+                
+                if (notesRel) {
+                  const notesTarget = notesRel.getAttribute("Target"); // 例如 "../notesSlides/notesSlide1.xml"
+                  const notesFileName = notesTarget.split('/').pop();
+                  const notesPath = `ppt/notesSlides/${notesFileName}`;
+                  if (zip.file(notesPath)) {
+                    const notesXml = await zip.file(notesPath).async("string");
+                    const notesDoc = new DOMParser().parseFromString(notesXml, "application/xml");
+                    const texts = Array.from(notesDoc.getElementsByTagName("a:t")).map(t => t.textContent);
+                    notesText = texts.join("\n");
+                  }
+                }
+              }
+
+              parsedSlides.push({
+                id: i + 1,
+                title: slideTitle.substring(0, 30),
+                content: slideText,
+                notes: notesText,
+                originalNotes: notesText // 保存原始备注用于上下文参考
+              });
+            }
+
+            console.log("PPTX 解析成功，共提取幻灯片数量:", parsedSlides.length);
+            console.log("解析结果预览:", parsedSlides);
+
+            // 更新数据
+            if (parsedSlides.length > 0) {
+              slides.value = parsedSlides;
+              selectSlide(parsedSlides[0].id);
+            } else {
+              alert("未在文件中找到幻灯片内容。");
+            }
+
+          } catch (error) {
+            console.error("解析 PPTX 失败:", error);
+            alert("解析 PPTX 失败，请检查文件格式。");
+          }
+          
+          // 清空 input，以便重复上传同一文件
+          event.target.value = '';
+        };
+
+        const updateCurrentNotes = () => {
+          if (currentSlide.value) {
+            currentSlide.value.notes = speakerNotes.value;
+          }
+        }
+
+        // 处理生成按钮点击 (Agent Workflow)
+        const handleGenerate = async () => {
+          if (isGenerating.value) return;
+          isGenerating.value = true;
+          
+          console.log("=== 开始执行 Agent 工作流 ===");
+
+          try {
+            // Step 1 & 2: 检测上下文信息 & 拼接全文演讲备注
+            loadingText.value = 'Agent: 正在拼接全文上下文...';
+            // 仅仅将提取出的纯文本内容规整为一份大文档，不上传文件本身
+            const fullContext = slides.value.map(s => {
+              let slideText = `【第${s.id}页】 标题：${s.title || '无标题'}\n`;
+              if (s.content && s.content.trim()) {
+                slideText += `正文内容：\n${s.content.trim()}\n`;
+              }
+              if (s.originalNotes && s.originalNotes.trim()) {
+                slideText += `已有演讲备注：\n${s.originalNotes.trim()}\n`;
+              }
+              return slideText;
+            }).join('\n------------------------\n\n');
+
+            console.log("1. 拼接的全文上下文长度:", fullContext.length);
+            console.log("全文上下文预览:", fullContext.substring(0, 500) + (fullContext.length > 500 ? '...' : ''));
+
+            // Step 3, 4, 5: 进行场景判断、细分参数判断、明确讲述逻辑
+            loadingText.value = 'Agent: 正在进行场景与逻辑规划...';
+            const planPrompt = PROMPTS.GLOBAL_PLANNING
+              .replace('{full_context}', fullContext)
+              .replace('{style}', aiConfig.value.style)
+              .replace('{length}', aiConfig.value.length);
+            
+            console.log("2. 准备发送给 AI 的全局规划 Prompt:", planPrompt);
+
+            const planText = await AIAgent.generateText(planPrompt);
+            console.log("AI 原始返回文本:", planText); // 添加日志，查看原始返回
+
+            let globalPlan;
+            try {
+              globalPlan = parseJSONFromText(planText);
+              console.log("Agent 全局规划结果:", globalPlan);
+            } catch (jsonError) {
+              console.error("规划阶段 JSON 解析失败，AI 返回的原文本为:", planText);
+              // 如果解析失败，提供一个默认的 fallback 规划，防止整个流程崩溃
+              globalPlan = {
+                scene: "通用汇报",
+                language: "中文",
+                tone: aiConfig.value.style,
+                globalLogic: "按顺序进行内容讲解",
+                slidePlans: slides.value.map(s => ({
+                  id: s.id,
+                  strategy: "根据当前页面内容进行自然讲解",
+                  estimatedDuration: "1分钟"
+                }))
+              };
+              console.warn("已启用 Fallback 默认规划继续执行。");
+            }
+            
+            // 将规划结果赋值给响应式变量，暴露到 UI
+            agentPlan.value = globalPlan;
+
+            // Step 6: 针对每页的思路 + 原始内容，并发调用生成
+            loadingText.value = 'Agent: 正在并发生成单页备注...';
+            
+            const generateForSlide = async (slide) => {
+              // 找到当前页的规划策略
+              const slidePlan = globalPlan.slidePlans.find(p => p.id === slide.id) || {
+                strategy: '根据上下文自然过渡',
+                estimatedDuration: '适中'
+              };
+
+              const prompt = PROMPTS.SLIDE_GENERATION
+                .replace('{scene}', globalPlan.scene || '通用汇报')
+                .replace('{language}', globalPlan.language || '中文')
+                .replace('{tone}', globalPlan.tone || aiConfig.value.style)
+                .replace('{globalLogic}', globalPlan.globalLogic || '无')
+                .replace('{title}', slide.title)
+                .replace('{content}', slide.content)
+                .replace('{originalNotes}', slide.originalNotes || '无')
+                .replace('{strategy}', slidePlan.strategy)
+                .replace('{estimatedDuration}', slidePlan.estimatedDuration);
+
+              slide.notes = 'Agent 正在撰写...';
+              if (slide.id === activeSlideId.value) {
+                speakerNotes.value = slide.notes;
+              }
+
+              let generatedText = '';
+              return new Promise((resolve) => {
+                AIAgent.generate(
+                  prompt,
+                  (chunk) => {
+                    if (generatedText === '') slide.notes = ''; // 清除提示
+                    generatedText += chunk;
+                    slide.notes = generatedText;
+                    // 实时更新当前视图
+                    if (slide.id === activeSlideId.value) {
+                      speakerNotes.value = generatedText;
+                    }
+                  },
+                  () => resolve(),
+                  (error) => {
+                    console.error('生成失败:', error);
+                    slide.notes = '[生成失败，请检查网络或接口配置]';
+                    if (slide.id === activeSlideId.value) speakerNotes.value = slide.notes;
+                    resolve();
+                  }
+                );
+              });
+            };
+
+            if (aiConfig.value.scope === 'all') {
+              // 并发调用所有幻灯片的生成
+              const promises = slides.value.map(slide => generateForSlide(slide));
+              await Promise.all(promises);
+            } else {
+              // 仅生成当前页
+              await generateForSlide(currentSlide.value);
+            }
+          } catch (e) {
+            console.error("Agent 工作流执行异常:", e);
+            alert("Agent 执行失败: " + e.message);
+          } finally {
+            isGenerating.value = false;
+            loadingText.value = '正在生成...';
+          }
+        }
+
+        return {
+          slides,
+          activeSlideId,
+          currentSlide,
+          activeTab,
+          aiConfig,
+          speakerNotes,
+          agentPlan,
+          currentSlidePlan,
+          isGenerating,
+          handleGenerate,
+          handleFileUpload,
+          selectSlide,
+          updateCurrentNotes
+        }
+      }
+    }).mount('#app')
+  </script>
+</body>
+</html>
